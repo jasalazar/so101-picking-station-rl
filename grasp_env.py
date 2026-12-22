@@ -10,6 +10,7 @@ ARM = ["arm_shoulder_pan", "arm_shoulder_lift", "arm_elbow_flex", "arm_wrist_fle
 GRASP_POINT = np.array([0.009, 0.0, -0.085])  # between the jaws, in the gripper's own frame
 GRIPPER_CLOSED = -0.17
 GRIPPER_RELEASED = 1.6
+GRIP_FORCE_LIMIT = 0.5             # N·m: a gentle squeeze (the motor can do 2.94)
 
 # What the agent chooses: each action number (-1 to 1) is stretched onto one of these ranges
 TILT_RANGE = (15.0, 55.0)  # degrees away from straight down
@@ -43,6 +44,7 @@ class GraspEnv(gym.Env):
         self.arm_ids = [m.actuator(n).id for n in ARM]
         self.gripper_id = m.actuator("arm_gripper").id
         self.gripper_body = m.body("arm_gripper").id
+        m.actuator_forcerange[self.gripper_id] = [-GRIP_FORCE_LIMIT, GRIP_FORCE_LIMIT]
 
         # Remember the original values so each episode randomizes from the same starting point
         self.cork_geoms = {c: [g for g in range(m.ngeom) if m.geom_bodyid[g] == m.body(c).id] for c in CORKS}
