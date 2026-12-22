@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Editor and macOS files
+*.swp
+.DS_Store
+
+# MuJoCo log
+MUJOCO_LOG.TXT
+
+# Trained models (reproducible with train_grasp.py)
+*.zip
+
+# 3D scans of my office: private
+scans/
+
+
