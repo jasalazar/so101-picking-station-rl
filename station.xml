@@ -72,8 +72,6 @@
     <!-- Items start above their baskets and drop in, so they settle (and stack) naturally -->
     <body name="ball_blue_1" pos="0.333 -0.237 0.05"><freejoint/><geom class="ball" rgba="0.15 0.35 0.85 1"/></body>
     <body name="ball_blue_2" pos="0.373 -0.197 0.12"><freejoint/><geom class="ball" rgba="0.15 0.35 0.85 1"/></body>
-    <body name="ball_red_1"  pos="0.373 -0.237 0.19"><freejoint/><geom class="ball" rgba="0.85 0.2 0.15 1"/></body>
-    <body name="ball_red_2"  pos="0.333 -0.197 0.26"><freejoint/><geom class="ball" rgba="0.85 0.2 0.15 1"/></body>
 
     <body name="cork_1" pos="0.477 -0.239 0.03"><freejoint/><geom class="cork" mass="0.007"/><geom class="cork_cap_end"/></body>
     <body name="cork_2" pos="0.521 -0.239 0.03"><freejoint/><geom class="cork" mass="0.009"/><geom class="cork_cap_end"/></body>

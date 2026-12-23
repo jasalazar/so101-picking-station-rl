@@ -26,6 +26,8 @@ The task: pick cork cap 3 from basket 2 and release it into basket 3. Each attem
 
 "Gentle" caps the gripper motor at 0.5 N·m instead of its full 2.94 N·m. Anywhere from 0.3 to 1.5 beat full strength.
 
+The same learned settings, never trained on it, also pick the **shampoo cap**: 99/100 on my Mac and 100/100 on the Linux machine (hand-tuned: 93 and 95).
+
 The learned settings were trained only on cork 3, but they also succeed on corks 1 and 2. Cork 1 sits closest to the robot and was **never lifted** with any hand-tuned setting.
 
 ## What I learned
@@ -68,13 +70,50 @@ mjpython watch_grasp.py       # watch the learned grasp on 5 unseen attempts
 | `watch_grasp.py` | The learned grasp in the viewer, on randomized attempts |
 | `arm_poses.py` | Early test drive of the arm's joints |
 
+## Balls and bin capacity
+
+Basket 1 held four 6 cm balls. The gripper could not pick them, and the reason turned out to be the bin, not the grasp.
+
+**Why it fails.** Four 6 cm balls cannot sit side by side on a 9.8 cm floor, so they stack, and every ball ends up pressed against a wall. A two-finger grip must close around a ball's widest point, which sits about 2 cm below the rim, right where the ball touches the wall. There is no gap for a jaw. Worse, the jaws often caught the ball **and the basket wall together and lifted the whole basket**, which my "lifted" check counted as a success until I added a check that the source basket stays down.
+
+**What I tried, on the top ball (10 attempts per setting):**
+
+| Approach | Best result |
+|---|---|
+| 8 jaw directions, tilts and openings, 4 balls | 0/10 (0 of 80 overall) |
+| Choosing the easier of the two top balls | 3/10 |
+| Pushing the ball first (singulation), then grasping | 4/10; pushes moved balls unpredictably |
+
+**Fill level vs. pickability**, measured in the twin:
+
+| Balls in basket 1 | Result |
+|---|---|
+| 4 (original) | 0 of 80 attempts on the top ball |
+| 3 | 0 of 60: the third ball always sits on top, wedged against the walls |
+| 2 | both rest on the floor in opposite corners; **10/10 for each ball**, but only with the right jaw direction for its corner |
+| 1 | 10/10 |
+
+**Decision:** remove the two red balls (the ones that ended up on top), so basket 1 holds two blue balls. This mirrors warehouse slotting: a location's capacity depends on item size versus bin size, and here 9.8 cm bins hold at most two 6 cm balls if they are to stay pickable.
+
+## Trade-offs
+
+| Decision | Gain | Cost |
+|---|---|---|
+| Two balls per bin instead of four | Every ball pickable | Half the inventory per location, so more frequent refills; the real station must be changed to match the twin |
+| Gentle grip (0.5 N·m) | Caps no longer squeezed out of the jaws; 84% → 97% | A weaker hold; below 0.3 N·m caps were never lifted, and heavier items may need more force |
+| Narrow search ranges for the learner | Learned in 8,192 attempts | Possibly better settings outside the ranges; widening them cost 22 points with the same budget |
+| One fixed recipe for all caps | Simple; 97–100% on corks and shampoo cap | Cannot serve balls: no single jaw direction works for both corners, so the robot must adapt to where each ball sits |
+| Strict success checks (no lucky drops, basket must stay down) | Success numbers I can trust, and a reward a learner cannot game | Lower reported numbers; more ways to fail |
+| Simulation-only friction and contact settings | Fast, repeatable experiments | Results differ slightly between machines (up to 20 points with the hard grip, 3 with the gentle one) and still need checking on real hardware |
+
 ## Limitations and next steps
 
 - The learner chose the **same settings for every attempt**, so it found one robust recipe rather than adapting to each situation.
 - The grip force was tuned by hand and tested with the existing model; letting the learner choose it, or retraining with the gentle grip, is untested.
-- Only cork caps were trained. In a first test the same settings also lifted the shampoo cap (19 of 20), but **balls failed** (2 of 20): they roll away as the gripper arrives, and the 6 cm ball nearly fills the jaws.
+- Only cork caps were trained. The learned settings transfer to the shampoo cap, but not to balls (see above).
+- The ball results come from test scripts outside this repo; the "basket stays down" check and the two-ball layout are not in the committed code yet.
 - The reward does not penalize **bumping baskets**, which the arm sometimes does.
-- Next: the balls, then a full order (two items from basket 1, one from basket 2).
+- Next: one learner for every item, which must choose the jaw direction from where each ball sits; then a full order (two balls from basket 1, one cap from basket 2).
 - Later: a camera (iPhone with ArUco markers) to locate items instead of reading their positions from the simulator.
 
 ## Related
