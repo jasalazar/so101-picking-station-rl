@@ -8,13 +8,14 @@ import numpy as np
 SCENE_PATH = Path(__file__).parent / "station.xml"
 
 # --- What to pick, and how ---------------------------------------------------------------
-ITEM = "cork_2"            # cork_1, cork_2, cork_3, shampoo_cap
+ITEM = "cork_3"            # cork_1, cork_2, cork_3, shampoo_cap, ball_red_1, ball_red_2, ball_blue_1, ball_blue_2
 TILT_DEG = 15              # how far the gripper leans away from straight down
 YAW_DEG = 0               # which way the jaws open, measured around the vertical
 GRASP_HEIGHT = 0.031       # metres above the floor where the jaws close on the item
-GRIPPER_OPEN = 0.25         # radians: about 6 cm between the jaw tips
+GRIPPER_OPEN = 0.25         # radians: about 8.7 cm between the jaws, for a 6 cm ball
 GRIPPER_CLOSED = -0.17     # radians: squeeze as far as the joint allows
 GRIPPER_RELEASE = 1.6      # radians: open wide to let go
+GRIP_FORCE_LIMIT = 0.5     # N·m: a gentle squeeze (the motor can do 2.94)
 
 # --- The arm --------------------------------------------------------------------------------
 ARM = ["arm_shoulder_pan", "arm_shoulder_lift", "arm_elbow_flex", "arm_wrist_flex", "arm_wrist_roll"]
@@ -30,6 +31,7 @@ arm_high = np.array([model.joint(name).range[1] for name in ARM])
 arm_ids = [model.actuator(name).id for name in ARM]
 gripper_id = model.actuator("arm_gripper").id
 gripper_body = model.body("arm_gripper").id
+model.actuator_forcerange[gripper_id] = [-GRIP_FORCE_LIMIT, GRIP_FORCE_LIMIT]
 
 
 def grasp_frame(d):

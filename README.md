@@ -1,6 +1,9 @@
 # SO-101 Picking Station: Digital Twin + Learned Grasping
 
-A MuJoCo digital twin of a real picking station in my office: an SO-101 robot arm picks bottle caps from one basket and places them in another. A scripted pick-and-place succeeded only 33–53% of the time under realistic variation. Reinforcement learning raised that to 77–86%, and limiting the gripper's squeeze, a fix I found by watching failures in the viewer, brought it to **94–97%**.
+A MuJoCo digital twin of a real picking station in my office: an SO-101 robot arm picks caps and balls from two baskets and places them in a third.
+
+- **One cork cap:** a scripted pick-and-place succeeded only 33–53% of the time under realistic variation. Reinforcement learning raised that to 77–86%, and limiting the gripper's squeeze, a fix I found by watching failures in the viewer, brought it to **94–97%**.
+- **Six items, one learner:** one fixed grasp recipe succeeds 191 of 300 times, because it cannot pick balls at all. A learner that adapts its jaw angle and grasp depth to each item succeeds **268–280 of 300 (89–93%)**.
 
 ![The simulated station](station_render.png)
 
@@ -9,11 +12,11 @@ A MuJoCo digital twin of a real picking station in my office: an SO-101 robot ar
 Everything was measured by hand from the real setup:
 
 - **3 baskets** (9.8 cm square base, 11.8 cm square top, 8 cm tall), positioned from tape-measure readings
-- **Items:** 3 cork caps (7, 9 and 10 g), a shampoo cap, and 4 balls (5 g each)
+- **Items:** 3 cork caps (7, 9 and 10 g) and a shampoo cap in basket 2; 2 balls (5 g each) in basket 1, originally 4 (see [Balls and bin capacity](#balls-and-bin-capacity))
 - **Friction** from tilt tests: raise a surface until the item slides, then friction ≈ tan(angle). For example, cork on its side slid at 25°, giving 0.47
 - **Robot:** the SO-101 arm from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), placed at its real position
 
-## Results
+## Results, stage 1: one cork cap
 
 The task: pick cork cap 3 from basket 2 and release it into basket 3. Each attempt randomizes cap masses (6–11 g), frictions and starting positions (±5 mm). Every version was tested on the same 100 unseen attempts:
 
@@ -30,6 +33,32 @@ The same learned settings, never trained on it, also pick the **shampoo cap**: 9
 
 The learned settings were trained only on cork 3, but they also succeed on corks 1 and 2. Cork 1 sits closest to the robot and was **never lifted** with any hand-tuned setting.
 
+## Results, stage 2: six items, one learner
+
+Each attempt now picks a random item: any of the 3 corks, the shampoo cap, or one of the 2 balls. Tested on 50 unseen attempts per item:
+
+| Item | Fixed cork recipe (my Mac) | **Learner (my Mac)** | Fixed cork recipe (Linux) | **Learner (Linux)** |
+|---|---|---|---|---|
+| cork 1 | 47 | **50** | 47 | **50** |
+| cork 2 | 47 | **45** | 48 | **50** |
+| cork 3 | 49 | **50** | 47 | **50** |
+| shampoo cap | 48 | **39** | 48 | **45** |
+| ball, −x/−y corner | 0 | **37** | 0 | **41** |
+| ball, +x/+y corner | 0 | **47** | 0 | **44** |
+| **Total (of 300)** | 191 | **268** | 190 | **280** |
+
+The learner chooses clearly different settings per item. For caps it closes the jaws right at the cap's top; for balls it goes 3.5 cm below the top, past their widest point, opens wide, and turns the jaws to suit each ball's corner (about 0° for one, −90° for the other). The fixed recipe gets 0 on both balls.
+
+How the learner improved (shampoo cap out of 50, total out of 300):
+
+| Version | Mac | Linux |
+|---|---|---|
+| Sees item position and orientation | – | 16, 259 |
+| + item size | 21, 263 | 33, 276 |
+| + grasp depth measured from the item's top | **39, 268** | **45, 280** |
+
+A fixed recipe still beats the learner on the shampoo cap (48 vs 39–45). The learner's win is the balls, which no single setting can pick.
+
 ## What I learned
 
 - **Watching found what counting couldn't.** In the viewer, I saw a cap squeezed so hard it shot out of the jaws. The gripper is a position servo, so once the jaws touch the cap it pushes at full force. Capping the force lifted the hand-tuned settings from 33–53% to 91–94%. The learner could never have found this in 8,192 attempts, because grip force wasn't one of the settings it was allowed to change: what you let a learner control matters as much as how long you train it.
@@ -38,23 +67,27 @@ The learned settings were trained only on cork 3, but they also succeed on corks
 - **Hand-tuning is brittle.** Each fix I found by hand worked in a narrow window: gripper opening 0.45 worked, but 0.4 and 0.5 did not; changing the grasp height by 4 mm broke the grasp. Under realistic variation, the hand-tuned recipe fell from 77% to 33–53%.
 - **Learning plus randomization is sturdier.** With the full-strength grip, the learned recipe varied by about 9 points between machines (within the noise of 100 trials) and the hand-tuned one by 20. With the gentle grip, both machines agree within 3 points, and the learned settings' advantage shrinks to 3–6 points; their clearest win is lifting cork 1, which no hand-tuned setting managed.
 - **Wider is not always better.** Three learned settings sat at the edge of their allowed ranges, so I widened the ranges. With the same training budget the result got worse (64/100 instead of 86/100): a bigger search space needs more attempts.
+- **Make settings mean the same thing for every item.** The learner's grasp height was measured from the floor, so "3.1 cm" meant "near the top" for the short shampoo cap but "the middle" for a cork. It found one height that suited the corks and missed the shampoo cap, even though it could see each item's size. Measuring the height from each item's top took the shampoo cap from 21 to 39 (Mac) and 33 to 45 (Linux). Measuring positions from each item's own basket follows the same idea.
+- **Probe the policy before fixing it.** Feeding the trained learner made-up observations showed that it chose the jaw direction from the item's position: the shampoo cap sits in the same corner of its basket as one ball does in basket 1, and got that ball's −90°. Shuffling which item starts where fixed that coincidence, but not the failures, because the real problem was the height. I only found that by checking all four settings, not just one.
 - **Changing masses at run time needs `mj_setConst`.** Without it, MuJoCo keeps constants calculated from the old masses and the simulation blew up in 6 of 10 attempts.
 
 ## How it works
 
 1. **Inverse kinematics** (damped least squares) finds the joint angles that place the point between the gripper's jaws at a target, with a chosen tilt and jaw direction.
 2. **A scripted sequence** runs the pick: approach, reach, close with a limited squeeze, lift, carry over basket 3, lower, release.
-3. **A Gymnasium environment** (`grasp_env.py`) turns that into a one-decision task. The agent sees the cap's position and orientation, chooses four settings (tilt, jaw direction, grasp height, gripper opening), the script runs once, and the honest check scores it.
-4. **PPO** (Stable-Baselines3) learns the settings over 8,192 attempts, which took about 10 minutes on a MacBook Pro. Each episode is a single decision, so `gamma=0`.
+3. **A Gymnasium environment** (`grasp_env.py`) turns that into a one-decision task. Each episode picks a random item. The agent sees the item's position relative to its own basket, its orientation, whether it is a ball, and its size. It chooses four settings: tilt, jaw direction (−90° to 90°), how far below the item's top to close the jaws, and gripper opening. The script runs once, and the honest check scores it, including a check that the source basket stays down.
+4. **PPO** (Stable-Baselines3) learns the settings over 16,384 attempts, which took about 17 minutes on a MacBook Pro. Each episode is a single decision, so `gamma=0`.
 
 ## Running it
 
 ```bash
 pip install mujoco gymnasium stable-baselines3
 mjpython pick_place.py        # watch one pick in the viewer (macOS needs mjpython)
-python train_grasp.py         # train the grasp settings (~10 min)
-python evaluate_grasp.py      # compare hand-tuned vs learned on 100 unseen attempts
-mjpython watch_grasp.py       # watch the learned grasp on 5 unseen attempts
+python train_grasp.py         # train the grasp settings for all six items (~17 min)
+python evaluate_items.py      # fixed recipe vs learner, 50 unseen attempts per item
+python evaluate_grasp.py      # hand-tuned vs learner on one item, 100 unseen attempts
+mjpython watch_grasp.py       # watch the learner on 5 unseen attempts
+python record_grasp.py        # record those 5 attempts as a square MP4 video
 ```
 
 ## Files
@@ -66,8 +99,10 @@ mjpython watch_grasp.py       # watch the learned grasp on 5 unseen attempts
 | `pick_place.py` | One scripted pick-and-place in the viewer, with outcome labels |
 | `grasp_env.py` | Gymnasium environment with domain randomization |
 | `train_grasp.py` | PPO training with progress reports |
-| `evaluate_grasp.py` | Hand-tuned vs learned comparison |
-| `watch_grasp.py` | The learned grasp in the viewer, on randomized attempts |
+| `evaluate_items.py` | Fixed recipe vs learner, item by item |
+| `evaluate_grasp.py` | Hand-tuned vs learner on one item |
+| `watch_grasp.py` | The learner in the viewer, on randomized attempts |
+| `record_grasp.py` | The same attempts recorded as a 1080 × 1080 video |
 | `arm_poses.py` | Early test drive of the arm's joints |
 
 ## Balls and bin capacity
@@ -93,7 +128,7 @@ Basket 1 held four 6 cm balls. The gripper could not pick them, and the reason t
 | 2 | both rest on the floor in opposite corners; **10/10 for each ball**, but only with the right jaw direction for its corner |
 | 1 | 10/10 |
 
-**Decision:** remove the two red balls (the ones that ended up on top), so basket 1 holds two blue balls. This mirrors warehouse slotting: a location's capacity depends on item size versus bin size, and here 9.8 cm bins hold at most two 6 cm balls if they are to stay pickable.
+**Decision:** remove the two red balls (the ones that ended up on top), so basket 1 holds two blue balls. The twin now uses this layout. This mirrors warehouse slotting: a location's capacity depends on item size versus bin size, and here 9.8 cm bins hold at most two 6 cm balls if they are to stay pickable.
 
 ## Trade-offs
 
@@ -102,18 +137,18 @@ Basket 1 held four 6 cm balls. The gripper could not pick them, and the reason t
 | Two balls per bin instead of four | Every ball pickable | Half the inventory per location, so more frequent refills; the real station must be changed to match the twin |
 | Gentle grip (0.5 N·m) | Caps no longer squeezed out of the jaws; 84% → 97% | A weaker hold; below 0.3 N·m caps were never lifted, and heavier items may need more force |
 | Narrow search ranges for the learner | Learned in 8,192 attempts | Possibly better settings outside the ranges; widening them cost 22 points with the same budget |
-| One fixed recipe for all caps | Simple; 97–100% on corks and shampoo cap | Cannot serve balls: no single jaw direction works for both corners, so the robot must adapt to where each ball sits |
+| One learner for all six items | Balls go from 0 to 37–47 of 50; total 191 → 268–280 of 300 | The shampoo cap does worse than with the fixed recipe (39–45 vs 48); twice the training (16,384 attempts) |
+| Grasp depth measured from each item's top | Shampoo cap 21 → 39 (Mac); corks near perfect | Balls slightly lower than before; the learner's ball depth sits at the edge of its range |
 | Strict success checks (no lucky drops, basket must stay down) | Success numbers I can trust, and a reward a learner cannot game | Lower reported numbers; more ways to fail |
 | Simulation-only friction and contact settings | Fast, repeatable experiments | Results differ slightly between machines (up to 20 points with the hard grip, 3 with the gentle one) and still need checking on real hardware |
 
 ## Limitations and next steps
 
-- The learner chose the **same settings for every attempt**, so it found one robust recipe rather than adapting to each situation.
-- The grip force was tuned by hand and tested with the existing model; letting the learner choose it, or retraining with the gentle grip, is untested.
-- Only cork caps were trained. The learned settings transfer to the shampoo cap, but not to balls (see above).
-- The ball results come from test scripts outside this repo; the "basket stays down" check and the two-ball layout are not in the committed code yet.
-- The reward does not penalize **bumping baskets**, which the arm sometimes does.
-- Next: one learner for every item, which must choose the jaw direction from where each ball sits; then a full order (two balls from basket 1, one cap from basket 2).
+- The ball in the −x/−y corner still fails 1 time in 4, mostly by **lifting the basket**. For balls the learner chooses the deepest grasp and widest opening it is allowed, so better settings may lie just outside its ranges.
+- The fixed recipe still beats the learner on the **shampoo cap**.
+- The grip force (0.5 N·m) was tuned by hand; letting the learner choose it is untested.
+- The reward does not penalize **bumping baskets** sideways, which the arm sometimes does.
+- Next: a **full order** (two balls from basket 1 and one cap from basket 2 into basket 3), with retries and an order completion rate.
 - Later: a camera (iPhone with ArUco markers) to locate items instead of reading their positions from the simulator.
 
 ## Related

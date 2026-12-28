@@ -36,7 +36,7 @@ with mujoco.viewer.launch_passive(env.model, env.data) as viewer:
         time.sleep(1.0)  # a moment to see the new starting positions
         action, _ = model.predict(observation, deterministic=True)
         _, _, _, _, info = env.step(action)
-        print(f"attempt {k + 1}: {info['outcome']}")
+        print(f"attempt {k + 1}: {info['item']:12s} {info['outcome']}")
         time.sleep(1.5)                      # a moment to see the result
         if not viewer.is_running():
             break

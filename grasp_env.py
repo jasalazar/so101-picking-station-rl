@@ -14,8 +14,8 @@ GRIP_FORCE_LIMIT = 0.5             # N·m: a gentle squeeze (the motor can do 2.
 
 # What the agent chooses: each action number (-1 to 1) is stretched onto one of these ranges
 TILT_RANGE = (15.0, 55.0)  # degrees away from straight down
-YAW_RANGE = (0.0, 180.0)  # degrees: which way the jaws open
-HEIGHT_RANGE = (0.020, 0.040)  # metres above the floor where the jaws close
+YAW_RANGE = (-90.0, 90.0)  # degrees: which way the jaws open
+DEPTH_RANGE = (0.0, 0.035)  # metres below the item's top where the jaws close
 OPENING_RANGE = (0.25, 0.90)  # radians of gripper opening before the grasp
 
 # Domain randomization: what changes from one attempt to the next
@@ -26,12 +26,13 @@ CORK_END_FRICTION_RANGE = (0.20, 0.38)
 FLOOR_FRICTION_RANGE = (0.25, 0.40)
 START_JITTER = 0.005  # metres: how far each item's drop point can shift
 
-BASKET2_CENTRE = np.array([0.499, -0.217])
+ITEMS = ["cork_1", "cork_2", "cork_3", "shampoo_cap", "ball_blue_1", "ball_blue_2"]
 
 class GraspEnv(gym.Env):
     """One attempt per episode: look at the item, choose grasp settings, run the scripted pick, get scored."""
-    def __init__(self, item="cork_3", randomize=True, seed=None):
-        self.item = item
+    def __init__(self, item=None, randomize=True, seed=None):
+        self.fixed_item = item  # None: a random item every episode
+        self.item = item or ITEMS[0]
         self.randomize = randomize
         self.model = mujoco.MjModel.from_xml_path(str(SCENE_PATH))
         self.data = mujoco.MjData(self.model)
@@ -54,8 +55,16 @@ class GraspEnv(gym.Env):
         self.original_mass = {c: m.body_mass[m.body(c).id] for c in CORKS}
         self.original_inertia = {c: m.body_inertia[m.body(c).id].copy() for c in CORKS}
 
-        # Observation: item position relative to basket 2's centre (x, y, z) and the item's up-direction
-        self.observation_space = gym.spaces.Box(-1.0, 1.0, shape=(6,), dtype=np.float32)
+        # Each item's size, read from its first shape: (radius, height) in metres
+        self.item_size = {}
+        for name in ITEMS:
+            geom = next(g for g in range(m.ngeom) if m.geom_bodyid[g] == m.body(name).id)
+            radius = m.geom_size[geom, 0]
+            is_sphere = m.geom_type[geom] == mujoco.mjtGeom.mjGEOM_SPHERE
+            self.item_size[name] = (radius, 2 * radius if is_sphere else 2 * m.geom_size[geom, 1])
+
+        # Observation: position relative to its basket's centre, up-direction, whether it is a ball, and its size
+        self.observation_space = gym.spaces.Box(-1.0, 1.0, shape=(9,), dtype=np.float32)
         # Action: tilt, yaw, grasp height, gripper opening, each from -1 to 1
         self.action_space = gym.spaces.Box(-1.0, 1.0, shape=(4,), dtype=np.float32)
 
@@ -82,24 +91,34 @@ class GraspEnv(gym.Env):
 
         for _ in range(300):  # let everything drop and settle
             mujoco.mj_step(m, d)
-        return self._observe(), {}
+        self.item = self.fixed_item or ITEMS[self.rng.integers(len(ITEMS))]
+        return self._observe(), {"item": self.item}
+
+    def _source_basket(self, item):
+        """The basket the item starts in: whichever of baskets 1 and 2 is closest."""
+        item_xy = self.data.body(item).xpos[:2]
+        return min(["basket1", "basket2"], key=lambda b: np.linalg.norm(self.data.body(b).xpos[:2] - item_xy))
 
     def _observe(self):
         body = self.data.body(self.item)
-        offset = body.xpos - np.array([*BASKET2_CENTRE, 0.0])
+        offset = body.xpos - self.data.body(self._source_basket(self.item)).xpos
         up = body.xmat.reshape(3, 3)[:, 2]
-        return np.concatenate([offset / 0.1, up]).astype(np.float32)
+        is_ball = 1.0 if self.item.startswith("ball") else 0.0
+        radius, height = self.item_size[self.item]
+        return np.concatenate([offset / 0.1, up, [is_ball, radius / 0.03, height / 0.06]]).astype(np.float32)
 
     # One attempt
     def step(self, action):
         a = np.clip(action, -1.0, 1.0)
         stretch = lambda value, low_high: low_high[0] + (value + 1) / 2 * (low_high[1] - low_high[0])
         tilt, yaw = stretch(a[0], TILT_RANGE), stretch(a[1], YAW_RANGE)
-        height, opening = stretch(a[2], HEIGHT_RANGE), stretch(a[3], OPENING_RANGE)
+        depth, opening = stretch(a[2], DEPTH_RANGE), stretch(a[3], OPENING_RANGE)
+        item_top = self.data.body(self.item).xpos[2] + self.item_size[self.item][1] / 2
+        height = item_top - depth
 
         outcome = self._attempt(tilt, yaw, height, opening)
         reward = {"SUCCESS": 1.0, "dropped before release": 0.25, "missed": 0.25}.get(outcome, 0.0)
-        info = {"outcome": outcome, "tilt": tilt, "yaw": yaw, "height": height, "opening": opening}
+        info = {"item": self.item, "outcome": outcome, "tilt": tilt, "yaw": yaw, "height": height, "opening": opening}
         return self._observe(), reward, True, False, info
 
     def _attempt(self, tilt, yaw, height, opening):
@@ -108,7 +127,8 @@ class GraspEnv(gym.Env):
         basket3_xyz = d.body("basket3").xpos.copy()
         grasp = np.array([item_xyz[0], item_xyz[1], height])
         pointing, jaws = self._approach_directions(tilt, yaw)
-
+        source = self._source_basket(self.item)
+        source_start = d.body(source).xpos.copy()
         current = d.qpos[self.arm_qpos].copy()
         pre_grasp = self._solve_ik(grasp - 0.07 * pointing, pointing, jaws, current)
         at_grasp = self._solve_ik(grasp, pointing, jaws, pre_grasp)
@@ -120,6 +140,8 @@ class GraspEnv(gym.Env):
         self._move_to(at_grasp, opening, 1.0)
         self._move_to(at_grasp, GRIPPER_CLOSED, 0.8)
         self._move_to(lifted, GRIPPER_CLOSED, 1.0)
+        if d.body(source).xpos[2] - source_start[2] > 0.01:
+            return "lifted the basket"  # the jaws caught the basket wall too
         if not self._is_held():
             return "never lifted"            # stop early: nothing left to learn from this attempt
         self._move_to(above_basket3, GRIPPER_CLOSED, 1.2)

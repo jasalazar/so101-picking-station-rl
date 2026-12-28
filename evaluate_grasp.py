@@ -1,10 +1,11 @@
 from collections import Counter
 import numpy as np
 from stable_baselines3 import PPO
-from grasp_env import GraspEnv, HEIGHT_RANGE, OPENING_RANGE, TILT_RANGE, YAW_RANGE
+from grasp_env import GraspEnv, DEPTH_RANGE, OPENING_RANGE, TILT_RANGE, YAW_RANGE
 
 ATTEMPTS = 100
 FIRST_SEED = 5000  # different from training, so these are situations it has never seen
+ITEM = "shampoo_cap"       # cork_1, cork_2, cork_3, shampoo_cap
 
 def to_action(value, value_range):
     """The reverse of the environment's stretch: a real setting back to a number from -1 to 1."""
@@ -12,9 +13,9 @@ def to_action(value, value_range):
 
 
 hand_tuned = np.array([to_action(35, TILT_RANGE), to_action(45, YAW_RANGE),
-                       to_action(0.028, HEIGHT_RANGE), to_action(0.45, OPENING_RANGE)], dtype=np.float32)
+                       to_action(0.019, DEPTH_RANGE), to_action(0.45, OPENING_RANGE)], dtype=np.float32)
 model = PPO.load("grasp_ppo")
-env = GraspEnv()
+env = GraspEnv(item=ITEM)
 
 for who in ["hand-tuned", "learned"]:
     outcomes = Counter()

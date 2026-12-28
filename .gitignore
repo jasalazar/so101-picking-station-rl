@@ -17,3 +17,6 @@ MUJOCO_LOG.TXT
 scans/
 
 
+
+# Recorded videos
+videos/
