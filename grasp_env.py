@@ -15,8 +15,8 @@ GRIP_FORCE_LIMIT = 0.5             # N·m: a gentle squeeze (the motor can do 2.
 # What the agent chooses: each action number (-1 to 1) is stretched onto one of these ranges
 TILT_RANGE = (15.0, 55.0)  # degrees away from straight down
 YAW_RANGE = (-90.0, 90.0)  # degrees: which way the jaws open
-DEPTH_RANGE = (0.0, 0.035)  # metres below the item's top where the jaws close
-OPENING_RANGE = (0.25, 0.90)  # radians of gripper opening before the grasp
+DEPTH_RANGE = (0.0, 0.045)  # metres below the item's top where the jaws close
+OPENING_RANGE = (0.25, 1.40)  # radians of gripper opening before the grasp
 
 # Domain randomization: what changes from one attempt to the next
 CORKS = ["cork_1", "cork_2", "cork_3"]
@@ -102,8 +102,9 @@ class GraspEnv(gym.Env):
     def _observe(self):
         body = self.data.body(self.item)
         offset = body.xpos - self.data.body(self._source_basket(self.item)).xpos
-        up = body.xmat.reshape(3, 3)[:, 2]
         is_ball = 1.0 if self.item.startswith("ball") else 0.0
+        # A ball's orientation is random as it rolls, so it would only add noise: report "upright"
+        up = np.array([0.0, 0.0, 1.0]) if is_ball else body.xmat.reshape(3, 3)[:, 2]
         radius, height = self.item_size[self.item]
         return np.concatenate([offset / 0.1, up, [is_ball, radius / 0.03, height / 0.06]]).astype(np.float32)
 
@@ -150,7 +151,7 @@ class GraspEnv(gym.Env):
             return "dropped before release"
         self._move_to(release, GRIPPER_RELEASED, 1.8)
         offset = d.body(self.item).xpos - d.body("basket3").xpos
-        inside = abs(offset[0]) < 0.055 and abs(offset[1]) < 0.055 and d.body(self.item).xpos[2] < 0.08
+        inside = abs(offset[0]) < 0.055 and abs(offset[1]) < 0.055 and d.body(self.item).xpos[2] < 0.12  # 0.12: items may rest on others
         return "SUCCESS" if inside else "missed"
 
     # The same helpers as pick_place.py
